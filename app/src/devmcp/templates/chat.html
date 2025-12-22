@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>MCP Chat UI</title>
+</head>
+<body>
+    <h2>🤖 DevOps Assistant Chat</h2>
+    <form method="post">
+        <input type="text" name="user_prompt" style="width: 60%;" autofocus placeholder="run tool set-team-name with team=infra">
+        <button type="submit">Send</button>
+    </form>
+
+    {% if response %}
+        <hr>
+        <h3>🧠 MCP Response:</h3>
+        <pre>{{ response }}</pre>
+    {% endif %}
+</body>
+</html>
