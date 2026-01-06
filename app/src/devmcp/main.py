@@ -1,93 +1,76 @@
-# devmcp/server.py
-import os
-from fastapi import FastAPI, Request, Form
-from fastapi.responses import HTMLResponse
-from fastapi.templating import Jinja2Templates
-# Use the RAG tool for intelligent answers with sources
-from devmcp.tools.rag_tools import ask_with_docs_impl
-from devmcp.tools.real_rag_tools import ask_with_kb_impl
-import logging
+from fastmcp import FastMCP
 
-from devmcp.main import mcp_server
+from devmcp.tools.llm_tools import register_llm_tools
+from devmcp.tools.pdf_tools import register_pdf_tools
+from devmcp.tools.dev_tools import register_dev_tools
+from devmcp.tools.config_tools import register_config_tools
+from devmcp.tools.doc_search_tools import register_doc_search_tools
+from devmcp.tools.rag_tools import register_rag_tools
+from devmcp.tools.real_rag_tools import register_real_rag_tools
 
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+# 🧠 Create MCP server (tool registry only)
+mcp_server = FastMCP(
+    name="DevOps Assistant MCP",
+    instructions="Internal DevOps helper with intelligent document search and Q&A capabilities",
+    version="0.2.0",  # Updated version with RAG
+)
 
-app = FastAPI()
+# 🔌 Register all tools
+register_dev_tools(mcp_server)
+register_config_tools(mcp_server)
+register_llm_tools(mcp_server)
+register_pdf_tools(mcp_server)
 
-# Mount MCP server (original way)
-app.mount("/mcp", mcp_server.http_app(transport="streamable-http"))
+# 🆕 NEW: Document Search & RAG
+register_doc_search_tools(mcp_server)
+register_rag_tools(mcp_server)
+register_real_rag_tools(mcp_server)
 
-# Templates directory (absolute)
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
 
-@app.get("/chat", response_class=HTMLResponse)
-async def chat_ui(request: Request):
-    """Display the chat interface"""
-    return templates.TemplateResponse("chat.html", {"request": request, "response": None})
-
-@app.post("/chat", response_class=HTMLResponse)
-async def chat_submit(request: Request):
-    """
-    Handle chat submissions. Uses the RAG 'ask-with-docs' tool for intelligent Q&A.
-    """
-    form = await request.form()
-    message = form.get("message", "").strip()
-
-    if not message:
-        return templates.TemplateResponse(
-            "chat.html",
-            {"request": request, "message": "", "response": {"answer": "⚠️ Please enter a question."}},
-        )
-
-    logger.info(f"🔍 User question: {message}")
-
+def get_all_registered_tools():
+    """Collect all tools from all modules"""
+    tools = []
+    
+    # Import tool lists from each module that tracks them
     try:
-        
-        
-        # Call the RAG function directly
-        #response = await ask_with_docs_impl(message)
-        response = await ask_with_kb_impl(message)
-        
-        logger.info(f"✅ RAG response: {response.get('confidence', 'unknown')} confidence")
-        
-    except Exception as e:
-        logger.error(f"❌ Error processing question: {e}", exc_info=True)
-        response = {
-            "answer": f"Sorry, I encountered an error: {str(e)}",
-            "sources": [],
-            "confidence": "error"
-        }
-
-    return templates.TemplateResponse(
-        "chat.html",
-        {"request": request, "message": message, "response": response},
-    )
-
-@app.get("/debug-ping")
-async def debug_ping():
-    """Health check endpoint"""
-    return {"message": "server is alive!", "version": "0.2.0-rag"}
-
-@app.get("/debug-tools")
-async def debug_tools():
-    """List all registered MCP tools dynamically"""
-    from devmcp.main import get_all_registered_tools
+        from devmcp.tools.doc_search_tools import REGISTERED_TOOLS as doc_tools
+        tools.extend(doc_tools)
+    except (ImportError, AttributeError):
+        pass
     
-    tools = get_all_registered_tools()
+    try:
+        from devmcp.tools.rag_tools import REGISTERED_TOOLS as rag_tools
+        tools.extend(rag_tools)
+    except (ImportError, AttributeError):
+        pass
     
-    return {
-        "status": "MCP server running",
-        "version": "0.2.0-rag",
-        "total_tools": len(tools),
-        "tools": tools,
-        "categories": {
-            "rag": ["ask-with-docs", "quick-lookup"],
-            "doc_search": ["search-docs", "list-available-docs", "get-full-doc"],
-            "config": ["set-team-name", "get-team-name", "set-env", "set-region", "generate-config-summary"],
-            "llm": ["claude-prompt-only"],
-            "pdf": ["extract-pdf"],
-            "dev": ["set-temp-state", "get-temp-state", "show-context"]
-        }
-    }
+    try:
+        from devmcp.tools.real_rag_tools import REGISTERED_TOOLS as real_rag_tools
+        tools.extend(real_rag_tools)
+    except (ImportError, AttributeError):
+        pass
+    
+    # Add other tool categories
+    tools.extend([
+        {"name": "set-team-name", "description": "Store team name"},
+        {"name": "get-team-name", "description": "Retrieve team name"},
+        {"name": "set-env", "description": "Store environment"},
+        {"name": "set-region", "description": "Store AWS region"},
+        {"name": "generate-config-summary", "description": "Show all config"},
+        {"name": "claude-prompt-only", "description": "Send prompt to Claude"},
+        {"name": "extract-pdf", "description": "Extract text from PDF"},
+        {"name": "set-temp-state", "description": "Store temporary value"},
+        {"name": "get-temp-state", "description": "Retrieve temporary value"},
+        {"name": "show-context", "description": "Display MCP context"},
+    ])
+    
+    return tools
+
+# ⚠️ IMPORTANT
+# Do NOT call mcp_server.run()
+# This file only DEFINES tools.
+# Execution happens elsewhere (FastAPI / router).
+# ⚠️ IMPORTANT
+# Do NOT call mcp_server.run()
+# This file only DEFINES tools.
+# Execution happens elsewhere (FastAPI / router).
